@@ -150,7 +150,7 @@ try {
   let hmrVerified = null;
   if (hmrFile && fs.existsSync(hmrFile)) {
     const origContent = fs.readFileSync(hmrFile, 'utf8');
-    const marker = '/* zerho-hmr-probe */';
+    const marker = '.zerho-hmr-probe { opacity: 0.99; }';
     try {
       fs.writeFileSync(hmrFile, `${origContent}\n${marker}\n`, 'utf8');
       hmrVerified = false;
