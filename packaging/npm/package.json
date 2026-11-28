@@ -1,0 +1,35 @@
+{
+  "name": "@glastor/zerho",
+  "version": "1.2.0",
+  "description": "Zero-Node, 100% Safe Rust frontend dev server, test runner, and production bundler (native binary launcher)",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "bin": {
+    "zerho": "bin/zerho.mjs"
+  },
+  "files": [
+    "bin/zerho.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/glastor-core/jester.git",
+    "directory": "packaging/npm"
+  },
+  "homepage": "https://zerho.xyz",
+  "keywords": [
+    "zerho",
+    "bundler",
+    "dev-server",
+    "rust",
+    "vite-alternative",
+    "oxc",
+    "lightningcss"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -5,6 +5,23 @@ All notable changes to **zerho** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-11-28
+
+### Added
+- **CSS Code-Splitting per Dynamic Async Chunk (`crates/zerho-bundler/src/{lib.rs,assemble.rs}`):** Dynamic `import('./Route')` chunks that import CSS now emit dedicated `assets/chunk-*.css` (+ `.br`) stylesheets and inject an idempotent `<link rel="stylesheet">` loader on demand.
+- **Optional Local HTTPS in `zerho dev` (`[server.https]`, `crates/zerho-server/src/tls.rs`):** Pure-Rust TLS 1.3/1.2 listener (`tokio-rustls` + `ring`, `unsafe_code = "forbid"`) supporting PEM `cert` and `key` paths in `zerho.toml` (`https://` + `wss://.../@zerho/hmr`).
+- **Bidirectional WebSocket & Full HTTP Body Proxy (`crates/zerho-server/src/proxy.rs`):** Pure-Rust RFC 6455 WebSocket tunneling (`Upgrade: websocket`, `http://` and `ws://` targets) plus full HTTP request header/body forwarding (`POST`/`PUT`/`PATCH`) in `[server.proxy]`.
+- **CSS Modules Named + Default Exports (`crates/zerho-transform/src/lib.rs`, `crates/zerho-bundler/src/assemble.rs`):** `*.module.css` emits both `export const <class> = "..."` and `export default { ... }` across `zerho dev`, Scope Hoisting, and Registry builds.
+- **JSON Named Exports + Tree-Shaking (`json_to_esm`):** AST-accurate top-level named exports (`import { version } from './package.json'`) powered by `oxc_parser` with dead-key elimination in production builds.
+- **Vite-Compatible `?inline` Import Suffix:** Supports `import css from './a.css?inline'` (compiled CSS string without global `<style>` injection) and `import uri from './icon.svg?inline'` (`data:<mime>;base64,...`) in both `zerho dev` and `zerho build`.
+- **Inline VLQ Source Maps v3 in `zerho dev`:** Real `oxc_codegen` line/column source maps attached as `//# sourceMappingURL=data:application/json;base64,...` for TypeScript/TSX debugging in DevTools.
+- **Zero-Dependency npm Wrapper (`packaging/npm/`):** `@glastor/zerho` (`npx @glastor/zerho`) native binary launcher with automatic SHA-256 verification against GitHub Releases.
+- **Automated Homebrew Tap Sync & Live Chromium HMR Gate (`.github/workflows/{release.yml,ci.yml}`):** Added conditional `sync-homebrew-tap` job to `release.yml` and live CSS HMR verification (`--hmr-file`) in `scripts/verify-chromium-e2e.mjs`.
+
+### Changed
+- **Upgraded Embedded Cache to `redb v3` (`crates/zerho-graph/src/cache.rs`):** Migrated `DiskCache` to `redb 3.x` (`ReadableDatabase`).
+- **Modular `zerho-server` (`proxy.rs`, `preview.rs`, `tls.rs`) & Zero Cargo Warnings:** Extracted reverse proxy, preview server, and TLS listener into dedicated modules and inherited `repository`/`homepage`/`description` across all 9 workspace crates.
+
 ## [1.1.0] - 2026-11-27
 
 ### Added

@@ -1,6 +1,7 @@
 mod cache_server;
 mod preview;
 mod proxy;
+mod tls;
 
 pub use cache_server::{CacheServer, CacheServerConfig};
 pub use preview::PreviewServer;
@@ -168,11 +169,15 @@ impl DevServer {
             .await
             .map_err(|err| ZerhoError::Server(format!("failed to bind {addr}: {err}")))?;
 
+        let is_https = self.state.config.server.https.is_some();
+        let scheme = if is_https { "https" } else { "http" };
+        let ws_scheme = if is_https { "wss" } else { "ws" };
+
         println!(
             "zerho dev server running (100% Rust / Zero-Node)\n  \
              project:   {} ({})\n  \
-             local:     http://{addr}\n  \
-             inspect:   http://{addr}/__inspect\n  \
+             local:     {scheme}://{addr}\n  \
+             inspect:   {scheme}://{addr}/__inspect\n  \
              cache:     {}\n  \
              hmr:       {}\n",
             self.state.config.project.name,
@@ -183,16 +188,34 @@ impl DevServer {
                 "disabled".to_owned()
             },
             if self.state.config.server.hmr {
-                "enabled (ws://.../@zerho/hmr)"
+                format!("enabled ({ws_scheme}://.../@zerho/hmr)")
             } else {
-                "disabled"
+                "disabled".to_owned()
             }
         );
 
-        axum::serve(listener, self.router())
-            .with_graceful_shutdown(shutdown_signal())
-            .await
-            .map_err(|err| ZerhoError::Server(err.to_string()))
+        if let Some(https_cfg) = &self.state.config.server.https {
+            let cert_path = if https_cfg.cert.is_absolute() {
+                https_cfg.cert.clone()
+            } else {
+                self.state.root.join(&https_cfg.cert)
+            };
+            let key_path = if https_cfg.key.is_absolute() {
+                https_cfg.key.clone()
+            } else {
+                self.state.root.join(&https_cfg.key)
+            };
+            let tls_listener = tls::TlsListener::bind(listener, &cert_path, &key_path)?;
+            axum::serve(tls_listener, self.router())
+                .with_graceful_shutdown(shutdown_signal())
+                .await
+                .map_err(|err| ZerhoError::Server(err.to_string()))
+        } else {
+            axum::serve(listener, self.router())
+                .with_graceful_shutdown(shutdown_signal())
+                .await
+                .map_err(|err| ZerhoError::Server(err.to_string()))
+        }
     }
 }
 

@@ -19,7 +19,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -70,7 +70,9 @@ flate2 = "1"
 brotli = { version = "8", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 rayon = "1"
-redb = "2"
+redb = "3"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
+rustls-pemfile = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

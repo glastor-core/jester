@@ -1,4 +1,4 @@
-use redb::{Database, TableDefinition};
+use redb::{Database, ReadableDatabase, TableDefinition};
 use std::fmt;
 use std::fs;
 use std::io::{Read, Write};

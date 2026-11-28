@@ -4,11 +4,16 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description.workspace = true
 
 [dependencies]
 axum.workspace = true
 notify.workspace = true
+rustls-pemfile.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
 zerho-config.workspace = true
 zerho-core.workspace = true
 zerho-graph.workspace = true

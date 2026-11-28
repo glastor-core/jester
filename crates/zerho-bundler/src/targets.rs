@@ -180,7 +180,7 @@ impl Bundler {
             }
             let entry_id = self.module_key(&entry_canon);
             let raw_js = if uses_shared {
-                assemble_async_esm_chunk(&mods, &entry_id, shared_url.as_deref())
+                assemble_async_esm_chunk(&mods, &entry_id, shared_url.as_deref(), None)
             } else {
                 assemble_js_bundle(&mods, &entry_id)
             };

@@ -643,3 +643,61 @@ async fn e2e_vite_parity_css_modules_json_named_inline_and_dev_sourcemap() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn e2e_css_code_splitting_emits_lazy_chunk_stylesheet() {
+    let root = make_temp_app("css-split-v12");
+    write_file(
+        &root.join("index.html"),
+        "<!doctype html><html><head></head><body><script type=\"module\" src=\"/src/main.ts\"></script></body></html>",
+    );
+    write_file(&root.join("src/base.css"), "body { margin: 0; }\n");
+    write_file(
+        &root.join("src/lazy.css"),
+        ".lazy-panel { background: #1e293b; }\n",
+    );
+    write_file(
+        &root.join("src/lazy.ts"),
+        "import './lazy.css';\nexport const panel = () => 'LAZY_OK';\n",
+    );
+    write_file(
+        &root.join("src/main.ts"),
+        "import './base.css';\nexport async function openLazy() { return await import('./lazy'); }\nopenLazy();\n",
+    );
+
+    let mut cfg = ZerhoConfig::default();
+    cfg.project.root.clone_from(&root);
+    cfg.project.entry = PathBuf::from("src/main.ts");
+    cfg.project.framework = Framework::Vanilla;
+    cfg.build.splitting = true;
+
+    let mut bundler = Bundler::new(cfg);
+    let out = bundler.build().expect("css split build should succeed");
+
+    let css_chunks: Vec<_> = out
+        .chunks
+        .iter()
+        .filter(|c| {
+            Path::new(&c.file_name)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("css"))
+        })
+        .collect();
+    assert!(
+        css_chunks.len() >= 2,
+        "expected separate CSS files for entry and lazy chunk, got: {css_chunks:?}"
+    );
+
+    let lazy_chunk = out
+        .chunks
+        .iter()
+        .find(|c| c.file_name.contains("assets/chunk-"))
+        .expect("lazy js chunk should be emitted");
+    let lazy_js = fs::read_to_string(out.out_dir.join(&lazy_chunk.file_name)).expect("read lazy");
+    assert!(
+        lazy_js.contains("stylesheet") && lazy_js.contains(".css"),
+        "lazy chunk should inject its split stylesheet on demand: {lazy_js}"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

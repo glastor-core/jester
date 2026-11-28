@@ -270,11 +270,13 @@ pub(crate) fn assemble_shared_esm_chunk(modules: &[CollectedModule]) -> String {
     out
 }
 
-/// Emits a split async ESM chunk loadable directly via native browser `import(...)`.
+/// Emits a split async ESM chunk loadable directly via native browser `import(...)`,
+/// optionally injecting a lazy `<link rel="stylesheet">` loader when the chunk owns split CSS.
 pub(crate) fn assemble_async_esm_chunk(
     modules: &[CollectedModule],
     entry_id: &str,
     shared_chunk_url: Option<&str>,
+    split_css_url: Option<&str>,
 ) -> String {
     let mut out = String::new();
     if let Some(shared_url) = shared_chunk_url {
@@ -290,6 +292,17 @@ pub(crate) fn assemble_async_esm_chunk(
         out.push_str("});\n");
     } else {
         out.push_str("};\n");
+    }
+    if let Some(css_href) = split_css_url {
+        let _ = writeln!(
+            out,
+            "if (typeof document !== \"undefined\" && !document.querySelector('link[href=\"{css_href}\"]')) {{ \
+             const __l = document.createElement(\"link\"); \
+             __l.rel = \"stylesheet\"; \
+             __l.href = \"{css_href}\"; \
+             document.head.appendChild(__l); \
+             }}"
+        );
     }
     out.push_str(
         "const __zerho_cache = {};\n\

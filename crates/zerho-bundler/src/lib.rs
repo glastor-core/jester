@@ -406,6 +406,7 @@ impl Bundler {
             })
     }
 
+    #[allow(clippy::too_many_lines)]
     fn emit_split_chunks(
         &mut self,
         out_dir: &Path,
@@ -492,8 +493,18 @@ impl Bundler {
             Some(url)
         };
 
-        // 3. Emit each dynamic async chunk, importing shared factories instead of duplicating them.
+        // 3. Emit each dynamic async chunk (with per-chunk CSS code-splitting when present),
+        //    importing shared factories instead of duplicating them.
         for (target, mut chunk_modules) in pending {
+            let split_css_url = emit_css_bundle(
+                out_dir,
+                &chunk_modules,
+                self.config.security.sri,
+                self.config.build.brotli,
+                chunks,
+            )?
+            .map(|(css_file, _)| self.config.build.asset_url(&css_file));
+
             let uses_shared = shared_chunk_url.is_some()
                 && chunk_modules.iter().any(|m| shared_ids.contains(&m.id));
             if uses_shared {
@@ -508,6 +519,7 @@ impl Bundler {
                 } else {
                     None
                 },
+                split_css_url.as_deref(),
             );
             let emitted = self.emit_js_chunk(out_dir, "chunk", &raw_chunk)?;
             dynamic_url_map.insert(target, self.config.build.asset_url(&emitted.file_name));

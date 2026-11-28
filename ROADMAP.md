@@ -45,8 +45,13 @@
 
 ---
 
+- [x] **Local Dev HTTPS (`[server.https]`):** Optional pure-Rust TLS (`tokio-rustls` + `ring`) listener for local `https://localhost` + `wss://` HMR testing.
+- [x] **CSS Code-Splitting per Async Route Chunk:** Emit per-chunk CSS files alongside dynamic `import()` chunks with on-demand `<link rel="stylesheet">` injection.
+- [x] **`redb v3` Migration & Zero-Dependency npm Launcher (`packaging/npm/`):** Upgraded workspace `redb` to v3 (`ReadableDatabase`), inherited workspace crate metadata (0 Cargo warnings), and scaffolded `@glastor/zerho`.
+
+---
+
 ## Future Horizon (`v1.3.0+`)
 
-- [ ] **Local Dev HTTPS (`[server.https]`):** Optional self-signed TLS listener for local `https://localhost` testing.
-- [ ] **`redb v3` Migration & `crates.io` Publication:** Upgrade workspace `redb` to v3 (`ReadableDatabase`) and publish `zerho-cli` to `crates.io`.
-- [ ] **CSS Code-Splitting per Async Route Chunk:** Emit per-chunk CSS files alongside dynamic `import()` chunks for multi-route SPAs.
+- [ ] **Publish `zerho-cli` to `crates.io` & `@glastor/zerho` to npm** (requires maintainer registry tokens).
+- [ ] **Built-in Self-Signed Dev Certificate Generator (`zerho dev --https`):** Zero-config ephemeral localhost TLS without manual PEM generation.

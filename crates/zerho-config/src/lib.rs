@@ -124,6 +124,14 @@ impl Default for ProjectConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HttpsConfig {
+    /// Path to PEM-encoded TLS certificate chain for local `https://` dev server.
+    pub cert: PathBuf,
+    /// Path to PEM-encoded TLS private key for local `https://` dev server.
+    pub key: PathBuf,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerConfig {
     pub host: String,
@@ -132,7 +140,9 @@ pub struct ServerConfig {
     pub open: bool,
     /// Enable zero-waterfall in-memory partial bundling endpoint (`/@zerho/bundle`).
     pub partial_bundling: bool,
-    /// Path-prefix HTTP reverse proxy map, e.g. `"/api" -> "http://127.0.0.1:8080"`.
+    /// Optional local TLS certificate/key pair (`[server.https]`) for `https://` dev serving.
+    pub https: Option<HttpsConfig>,
+    /// Path-prefix HTTP/WebSocket reverse proxy map, e.g. `"/api" -> "http://127.0.0.1:8080"`.
     pub proxy: BTreeMap<String, String>,
 }
 
@@ -144,6 +154,7 @@ impl Default for ServerConfig {
             hmr: true,
             open: false,
             partial_bundling: true,
+            https: None,
             proxy: BTreeMap::new(),
         }
     }
@@ -369,6 +380,20 @@ impl ZerhoConfig {
                 ("server", "partial_bundling") => {
                     config.server.partial_bundling = parse_bool(value, line_no)?;
                 }
+                ("server.https", "cert") => {
+                    config
+                        .server
+                        .https
+                        .get_or_insert_with(HttpsConfig::default)
+                        .cert = PathBuf::from(parse_string(value, line_no)?);
+                }
+                ("server.https", "key") => {
+                    config
+                        .server
+                        .https
+                        .get_or_insert_with(HttpsConfig::default)
+                        .key = PathBuf::from(parse_string(value, line_no)?);
+                }
                 ("build", "out_dir") => {
                     config.build.out_dir = PathBuf::from(parse_string(value, line_no)?);
                 }
@@ -459,6 +484,13 @@ impl ZerhoConfig {
         if self.server.port == 0 {
             return Err(ZerhoError::Config(
                 "`server.port` must be between 1 and 65535".to_owned(),
+            ));
+        }
+        if let Some(https) = &self.server.https
+            && (https.cert.as_os_str().is_empty() || https.key.as_os_str().is_empty())
+        {
+            return Err(ZerhoError::Config(
+                "`server.https` requires both `cert` and `key` PEM file paths".to_owned(),
             ));
         }
         Ok(())
@@ -562,6 +594,14 @@ impl ZerhoConfig {
         "hmr": { "type": "boolean", "default": true },
         "open": { "type": "boolean", "default": false },
         "partial_bundling": { "type": "boolean", "default": true },
+        "https": {
+          "type": "object",
+          "properties": {
+            "cert": { "type": "string" },
+            "key": { "type": "string" }
+          },
+          "required": ["cert", "key"]
+        },
         "proxy": {
           "type": "object",
           "additionalProperties": { "type": "string" }

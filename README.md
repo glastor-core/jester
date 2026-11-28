@@ -8,7 +8,7 @@
 
   <p>
     <a href="https://zerho.xyz"><img src="https://img.shields.io/badge/Portal-zerho.xyz-f97316?style=for-the-badge" alt="Portal zerho.xyz" /></a>
-    <a href="https://github.com/glastor-core/jester/releases"><img src="https://img.shields.io/badge/Version-v1.1.0-10b981?style=for-the-badge" alt="Version v1.1.0" /></a>
+    <a href="https://github.com/glastor-core/jester/releases"><img src="https://img.shields.io/badge/Version-v1.2.0-10b981?style=for-the-badge" alt="Version v1.2.0" /></a>
     <a href="https://github.com/glastor-core/jester/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/glastor-core/jester/ci.yml?branch=main&label=CI&style=for-the-badge" alt="CI Status" /></a>
     <a href="https://github.com/glastor-core/jester/actions/workflows/audit.yml"><img src="https://img.shields.io/github/actions/workflow/status/glastor-core/jester/audit.yml?branch=main&label=GLASTOR%20DevSecOps&style=for-the-badge" alt="DevSecOps Audit" /></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/Rust-unsafe__code%20%3D%20forbid-0f172a?style=for-the-badge" alt="100% Safe Rust" /></a>
@@ -27,8 +27,7 @@
 
 ---
 
-`zerho` ships as a **single stripped native Rust binary** (`unsafe_code = "forbid"`, `clippy::pedantic -D warnings`, **68/68** passing unit + E2E tests + real npm `react`/`zustand`/`lucide-react` CI E2E) powered by **`oxc`**, **`lightningcss`**, **`oxc_resolver`**, **`redb`**, **`blake3`**, **`rayon`**, **`axum`**, and **`wasmtime v29`**.
-`zerho` ships as a **single stripped native Rust binary** (`unsafe_code = "forbid"`, `clippy::pedantic -D warnings`, **72/72** passing unit + E2E tests + real Chromium `react`/`zustand`/`lucide-react` CI E2E) powered by **`oxc`**, **`lightningcss`**, **`oxc_resolver`**, **`redb`**, **`blake3`**, **`rayon`**, **`axum`**, and **`wasmtime v29`**.
+`zerho` ships as a **single stripped native Rust binary** (`unsafe_code = "forbid"`, `clippy::pedantic -D warnings`, **76/76** passing unit + E2E tests + real Chromium React 19 + live HMR CI E2E) powered by **`oxc`**, **`lightningcss`**, **`oxc_resolver`**, **`redb v3`**, **`blake3`**, **`rayon`**, **`axum`**, **`tokio-rustls`**, and **`wasmtime v29`**.
 
 Build, serve, test, and ship **React, Preact, TypeScript, Web Workers, `.wasm`, and Edge SSR** apps with declarative `zerho.toml` configuration — **zero Node.js processes, zero Babel/PostCSS/Rollup glue, zero 400 MB `node_modules` toolchain tax**.
 
