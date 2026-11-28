@@ -378,7 +378,7 @@ impl Bundler {
         collected
             .par_iter_mut()
             .try_for_each(|module| -> ZerhoResult<()> {
-                if !module.kind.is_script() {
+                if !module.kind.is_script() && module.kind != ModuleKind::Json {
                     return Ok(());
                 }
                 let importer = module.canonical.clone();
@@ -387,11 +387,20 @@ impl Bundler {
                     if resolved.is_virtual {
                         return None;
                     }
-                    if resolved.kind == ModuleKind::Css && !is_css_module_path(&resolved.path) {
-                        return None;
-                    }
                     let target = resolved.path.canonicalize().unwrap_or(resolved.path);
-                    Some(self.module_key(&target))
+                    let base_key = self.module_key(&target);
+                    match resolved.query {
+                        AssetQuery::Raw => Some(format!("{base_key}?raw")),
+                        AssetQuery::Url => Some(format!("{base_key}?url")),
+                        AssetQuery::Inline => Some(format!("{base_key}?inline")),
+                        AssetQuery::None => {
+                            if resolved.kind == ModuleKind::Css && !is_css_module_path(&target) {
+                                None
+                            } else {
+                                Some(base_key)
+                            }
+                        }
+                    }
                 })?;
                 Ok(())
             })
@@ -1064,6 +1073,66 @@ impl Bundler {
                             extra_asset_chunks.push(asset_chunk);
                             synthetic_modules.push(asset_mod);
                             resolved_imports.insert(spec.clone(), Some(url_id));
+                        }
+                        AssetQuery::Inline => {
+                            let inline_id = format!("{}?inline", self.module_key(&dep_canon));
+                            let exported_value = if ModuleKind::from_path(&dep_canon)
+                                == ModuleKind::Css
+                            {
+                                let raw_css = fs::read_to_string(&dep_canon).map_err(|err| {
+                                    ZerhoError::Io {
+                                        path: Some(dep_canon.clone()),
+                                        reason: err.to_string(),
+                                    }
+                                })?;
+                                let inlined =
+                                    inline_css_imports(&raw_css, &dep_canon, |imp, cur| {
+                                        let d = self.resolver.resolve(imp, Some(cur)).ok()?;
+                                        if d.is_virtual {
+                                            return None;
+                                        }
+                                        let dc = d.path.canonicalize().unwrap_or(d.path);
+                                        let css = fs::read_to_string(&dc).ok()?;
+                                        Some((dc, css))
+                                    });
+                                let compiled = self.pipeline.transform(&TransformInput {
+                                    path: dep_canon.clone(),
+                                    kind: ModuleKind::Css,
+                                    source: inlined,
+                                    framework: self.config.project.framework,
+                                    is_dev: false,
+                                    minify_css: self.config.css.minify,
+                                })?;
+                                compiled.code
+                            } else {
+                                let bytes = fs::read(&dep_canon).map_err(|err| ZerhoError::Io {
+                                    path: Some(dep_canon.clone()),
+                                    reason: err.to_string(),
+                                })?;
+                                let mime = match dep_canon.extension().and_then(|e| e.to_str()) {
+                                    Some("svg") => "image/svg+xml",
+                                    Some("png") => "image/png",
+                                    Some("jpg" | "jpeg") => "image/jpeg",
+                                    Some("webp") => "image/webp",
+                                    Some("woff2") => "font/woff2",
+                                    Some("wasm") => "application/wasm",
+                                    _ => "application/octet-stream",
+                                };
+                                format!("data:{mime};base64,{}", encode_base64(&bytes))
+                            };
+                            synthetic_modules.push(CollectedModule {
+                                id: inline_id.clone(),
+                                canonical: dep_canon,
+                                kind: ModuleKind::Json,
+                                code: format!(
+                                    "export default \"{}\";\n",
+                                    escape_js_string_literal(&exported_value)
+                                ),
+                                css_exports: None,
+                                emitted_asset_url: None,
+                                resolved_imports: BTreeMap::new(),
+                            });
+                            resolved_imports.insert(spec.clone(), Some(inline_id));
                         }
                         AssetQuery::None => {
                             dep_ids.push(ModuleId::from_specifier(&dep_canon.to_string_lossy()));

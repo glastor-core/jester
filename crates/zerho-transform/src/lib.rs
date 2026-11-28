@@ -78,27 +78,23 @@ impl TransformPipeline {
             self.plugins
                 .run_transform(input.source.clone(), &id, input.kind, &ctx)?;
 
-        let (transformed_code, imports, css_exports) = match input.kind {
+        let (transformed_code, imports, css_exports, script_map) = match input.kind {
             ModuleKind::Js | ModuleKind::Ts | ModuleKind::Jsx | ModuleKind::Tsx => {
-                let (code, imports) = transform_script(
+                let (code, imports, map) = transform_script(
                     &input.path,
                     &after_plugins.code,
                     input.framework,
                     input.is_dev,
                 )?;
-                (code, imports, None)
+                (code, imports, None, map)
             }
             ModuleKind::Css => {
                 let (code, exports) =
                     transform_css(&input.path, &after_plugins.code, input.minify_css)?;
-                (code, Vec::new(), exports)
+                (code, Vec::new(), exports, None)
             }
-            ModuleKind::Json => (
-                format!("export default {};\n", after_plugins.code.trim()),
-                Vec::new(),
-                None,
-            ),
-            ModuleKind::Asset | ModuleKind::Virtual => (after_plugins.code, Vec::new(), None),
+            ModuleKind::Json => (json_to_esm(&after_plugins.code), Vec::new(), None, None),
+            ModuleKind::Asset | ModuleKind::Virtual => (after_plugins.code, Vec::new(), None, None),
         };
 
         let hash = ContentHash::from_bytes(transformed_code.as_bytes());
@@ -107,7 +103,7 @@ impl TransformPipeline {
             imports,
             css_exports,
             hash,
-            sourcemap: after_plugins.sourcemap,
+            sourcemap: script_map.or(after_plugins.sourcemap),
         })
     }
 }
@@ -117,7 +113,7 @@ fn transform_script(
     source: &str,
     framework: Framework,
     is_dev: bool,
-) -> ZerhoResult<(String, Vec<String>)> {
+) -> ZerhoResult<(String, Vec<String>, Option<String>)> {
     let source_type = SourceType::from_path(path).unwrap_or_default();
     let allocator = Allocator::default();
 
@@ -178,8 +174,13 @@ fn transform_script(
     // Extract static import/export specifiers from the post-transform AST (after type-only imports are erased
     // and JSX runtime imports are injected).
     let imports = collect_static_imports(&program.body);
-    let codegen = Codegen::new().build(&program);
-    Ok((codegen.code, imports))
+    let codegen_opts = CodegenOptions {
+        source_map_path: is_dev.then(|| path.to_path_buf()),
+        ..CodegenOptions::default()
+    };
+    let codegen = Codegen::new().with_options(codegen_opts).build(&program);
+    let sourcemap = codegen.map.map(|m| m.to_json_string());
+    Ok((codegen.code, imports, sourcemap))
 }
 
 fn collect_static_imports(body: &[Statement<'_>]) -> Vec<String> {
@@ -941,7 +942,7 @@ pub fn wrap_css_with_exports_as_hmr_module(
     let escaped_id = escape_js_string(id);
     let escaped_css = escape_js_string(css);
     let export_stmt = match css_exports {
-        Some(map) => format!("export default {};\n", serialize_css_exports_json(map)),
+        Some(map) => serialize_css_exports_esm(map),
         None => "export default __zerhoCss;\n".to_owned(),
     };
     format!(
@@ -958,6 +959,24 @@ pub fn wrap_css_with_exports_as_hmr_module(
     )
 }
 
+/// Serializes a CSS Modules class mapping into ESM named exports plus `export default { ... }`.
+pub fn serialize_css_exports_esm(map: &BTreeMap<String, String>) -> String {
+    let mut out = String::new();
+    for (k, v) in map {
+        if is_valid_js_export_ident(k) {
+            out.push_str("export const ");
+            out.push_str(k);
+            out.push_str(" = \"");
+            out.push_str(&escape_js_string(v));
+            out.push_str("\";\n");
+        }
+    }
+    out.push_str("export default ");
+    out.push_str(&serialize_css_exports_json(map));
+    out.push_str(";\n");
+    out
+}
+
 /// Serializes a CSS Modules class mapping into a JS object literal string.
 pub fn serialize_css_exports_json(map: &BTreeMap<String, String>) -> String {
     let entries: Vec<String> = map
@@ -965,6 +984,111 @@ pub fn serialize_css_exports_json(map: &BTreeMap<String, String>) -> String {
         .map(|(k, v)| format!("\"{}\":\"{}\"", escape_js_string(k), escape_js_string(v)))
         .collect();
     format!("{{{}}}", entries.join(","))
+}
+
+/// Converts a JSON document into an ESM module with both tree-shakeable top-level named exports
+/// (for valid JS identifier keys, e.g. `import { version } from './package.json'`) and `export default`.
+pub fn json_to_esm(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with('{') {
+        return format!("export default {trimmed};\n");
+    }
+    let wrapped = format!("({trimmed});");
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, &wrapped, SourceType::mjs()).parse();
+    if !parsed.diagnostics.is_empty() {
+        return format!("export default {trimmed};\n");
+    }
+
+    let mut named_exports = String::new();
+    if let Some(Statement::ExpressionStatement(expr_stmt)) = parsed.program.body.first() {
+        let mut inner = &expr_stmt.expression;
+        while let Expression::ParenthesizedExpression(paren) = inner {
+            inner = &paren.expression;
+        }
+        if let Expression::ObjectExpression(obj) = inner {
+            for prop in &obj.properties {
+                if let oxc::ast::ast::ObjectPropertyKind::ObjectProperty(p) = prop {
+                    let key_name = match &p.key {
+                        oxc::ast::ast::PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
+                        oxc::ast::ast::PropertyKey::StringLiteral(s) => Some(s.value.as_str()),
+                        _ => None,
+                    };
+                    if let Some(key) = key_name
+                        && is_valid_js_export_ident(key)
+                        && let Some(val_slice) = wrapped.get(
+                            oxc::span::GetSpan::span(&p.value).start as usize
+                                ..oxc::span::GetSpan::span(&p.value).end as usize,
+                        )
+                    {
+                        named_exports.push_str("export const ");
+                        named_exports.push_str(key);
+                        named_exports.push_str(" = ");
+                        named_exports.push_str(val_slice);
+                        named_exports.push_str(";\n");
+                    }
+                }
+            }
+        }
+    }
+
+    format!("{named_exports}export default {trimmed};\n")
+}
+
+/// Returns `true` if `name` is a valid non-reserved JavaScript identifier suitable for `export const`.
+pub fn is_valid_js_export_ident(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_' || first == '$') {
+        return false;
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$') {
+        return false;
+    }
+    !matches!(
+        name,
+        "default"
+            | "break"
+            | "case"
+            | "catch"
+            | "class"
+            | "const"
+            | "continue"
+            | "debugger"
+            | "delete"
+            | "do"
+            | "else"
+            | "enum"
+            | "export"
+            | "extends"
+            | "false"
+            | "finally"
+            | "for"
+            | "function"
+            | "if"
+            | "import"
+            | "in"
+            | "instanceof"
+            | "let"
+            | "new"
+            | "null"
+            | "return"
+            | "super"
+            | "switch"
+            | "this"
+            | "throw"
+            | "true"
+            | "try"
+            | "typeof"
+            | "var"
+            | "void"
+            | "while"
+            | "with"
+            | "yield"
+            | "await"
+    )
 }
 
 fn escape_js_string(input: &str) -> String {
@@ -1063,13 +1187,37 @@ mod tests {
             .transform(&TransformInput {
                 path: PathBuf::from("data.json"),
                 kind: ModuleKind::Json,
-                source: "{\"ok\":true}".to_owned(),
+                source: "{\"ok\":true,\"version\":\"1.2.0\",\"kebab-key\":1}".to_owned(),
                 framework: Framework::React,
                 is_dev: true,
                 minify_css: false,
             })
             .expect("json transform should succeed");
-        assert_eq!(out.code, "export default {\"ok\":true};\n");
+        assert!(out.code.contains("export const ok = true;"));
+        assert!(out.code.contains("export const version = \"1.2.0\";"));
+        assert!(!out.code.contains("export const kebab-key"));
+        assert!(
+            out.code
+                .contains("export default {\"ok\":true,\"version\":\"1.2.0\",\"kebab-key\":1};")
+        );
+    }
+
+    #[test]
+    fn emits_vlq_sourcemap_for_dev_scripts() {
+        let pipeline = TransformPipeline::default();
+        let out = pipeline
+            .transform(&TransformInput {
+                path: PathBuf::from("src/app.ts"),
+                kind: ModuleKind::Ts,
+                source: "export const add = (a: number, b: number): number => a + b;\n".to_owned(),
+                framework: Framework::Vanilla,
+                is_dev: true,
+                minify_css: false,
+            })
+            .expect("dev ts transform should succeed");
+        let map = out.sourcemap.expect("dev script should emit VLQ sourcemap");
+        assert!(map.contains("\"version\":3"));
+        assert!(map.contains("\"mappings\":\""));
     }
 
     #[test]

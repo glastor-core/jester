@@ -38,7 +38,6 @@ jobs:
       - name: Run GLASTOR Specter AST Contract Audit
         uses: glastor-core/specter@e1f16c27f34987429a1ba6a84d871fa1c79c79f1 # v1
         timeout-minutes: 5
-        continue-on-error: true
         with:
           head-dir: "crates"
           base-ref: "origin/main"

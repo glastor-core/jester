@@ -1,6 +1,9 @@
 mod cache_server;
+mod preview;
+mod proxy;
 
 pub use cache_server::{CacheServer, CacheServerConfig};
+pub use preview::PreviewServer;
 
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -9,12 +12,13 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{any, get};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
+use preview::serve_static_file;
+use proxy::{find_proxy_target, forward_proxy};
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 use zerho_config::{ZerhoConfig, build_import_meta_env_json, load_env_vars};
 use zerho_core::{ModuleId, ModuleKind, ZerhoError, ZerhoResult};
@@ -22,9 +26,10 @@ use zerho_graph::{CachedArtifact, DiskCache, ModuleGraph};
 use zerho_plugin::{DefinePlugin, PluginRegistry, register_wasm_plugins};
 use zerho_resolver::{AssetQuery, OxcResolver, Resolver};
 use zerho_transform::{
-    BarrelExport, TransformInput, TransformPipeline, inline_css_imports, is_likely_commonjs,
-    lower_esm_for_bundle, parse_barrel_exports, prebundle_cjs_for_dev, rewrite_barrel_imports,
-    rewrite_imports, wrap_cjs_as_esm, wrap_css_as_hmr_module, wrap_css_with_exports_as_hmr_module,
+    BarrelExport, TransformInput, TransformPipeline, encode_base64, inline_css_imports,
+    is_likely_commonjs, lower_esm_for_bundle, parse_barrel_exports, prebundle_cjs_for_dev,
+    rewrite_barrel_imports, rewrite_imports, wrap_cjs_as_esm, wrap_css_as_hmr_module,
+    wrap_css_with_exports_as_hmr_module,
 };
 
 const INSPECT_HTML: &str = include_str!("inspect.html");
@@ -191,148 +196,7 @@ impl DevServer {
     }
 }
 
-/// Static production preview server (`zerho preview`) serving `build.out_dir`.
-#[derive(Debug)]
-pub struct PreviewServer {
-    config: ZerhoConfig,
-    dist_dir: PathBuf,
-}
-
-impl PreviewServer {
-    pub fn new(config: ZerhoConfig) -> Self {
-        let root = config
-            .project
-            .root
-            .canonicalize()
-            .unwrap_or_else(|_| config.project.root.clone());
-        let dist = if config.build.out_dir.is_absolute() {
-            config.build.out_dir.clone()
-        } else {
-            root.join(&config.build.out_dir)
-        };
-        let dist_dir = dist.canonicalize().unwrap_or(dist);
-        Self { config, dist_dir }
-    }
-
-    /// Builds the Axum router serving built production assets with Brotli negotiation.
-    pub fn router(&self) -> Router {
-        let dist = Arc::new(self.dist_dir.clone());
-        Router::new()
-            .route("/", get(serve_preview_index))
-            .route("/{*path}", get(serve_preview_asset))
-            .with_state(dist)
-    }
-
-    pub async fn serve(&self) -> ZerhoResult<()> {
-        self.config.validate()?;
-        if !self.dist_dir.is_dir() {
-            return Err(ZerhoError::Server(format!(
-                "build output directory `{}` does not exist (run `zerho build` first)",
-                self.dist_dir.display()
-            )));
-        }
-
-        let addr: SocketAddr = format!("{}:{}", self.config.server.host, self.config.server.port)
-            .parse()
-            .map_err(|err| ZerhoError::Server(format!("invalid bind address: {err}")))?;
-
-        let listener = TcpListener::bind(addr)
-            .await
-            .map_err(|err| ZerhoError::Server(format!("failed to bind {addr}: {err}")))?;
-
-        println!(
-            "zerho preview server running\n  dist:   {}\n  local:  http://{addr}\n",
-            self.dist_dir.display()
-        );
-
-        let app = self.router();
-
-        axum::serve(listener, app)
-            .with_graceful_shutdown(shutdown_signal())
-            .await
-            .map_err(|err| ZerhoError::Server(err.to_string()))
-    }
-}
-
-async fn serve_preview_index(
-    headers: axum::http::HeaderMap,
-    State(dist): State<Arc<PathBuf>>,
-) -> Response {
-    let accepts_br = accepts_brotli(&headers);
-    serve_static_file(&dist, &dist.join("index.html"), accepts_br).await
-}
-
-async fn serve_preview_asset(
-    AxumPath(req_path): AxumPath<String>,
-    headers: axum::http::HeaderMap,
-    State(dist): State<Arc<PathBuf>>,
-) -> Response {
-    let accepts_br = accepts_brotli(&headers);
-    let candidate = dist.join(req_path.trim_start_matches('/'));
-    if candidate.is_file() {
-        serve_static_file(&dist, &candidate, accepts_br).await
-    } else {
-        serve_static_file(&dist, &dist.join("index.html"), accepts_br).await
-    }
-}
-
-fn accepts_brotli(headers: &axum::http::HeaderMap) -> bool {
-    headers
-        .get(header::ACCEPT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|enc| enc.split(',').any(|part| part.trim().starts_with("br")))
-}
-
-async fn serve_static_file(dist_root: &Path, target: &Path, accepts_br: bool) -> Response {
-    let Ok(canonical) = target.canonicalize() else {
-        return (StatusCode::NOT_FOUND, "not found").into_response();
-    };
-    if !canonical.starts_with(dist_root) {
-        return (StatusCode::FORBIDDEN, "forbidden").into_response();
-    }
-    let content_type = match canonical.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js" | "mjs") => "application/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("json" | "map") => "application/json; charset=utf-8",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("webp") => "image/webp",
-        _ => "application/octet-stream",
-    };
-
-    if accepts_br {
-        let mut br_os = canonical.as_os_str().to_os_string();
-        br_os.push(".br");
-        let br_path = PathBuf::from(br_os);
-        if br_path.is_file()
-            && let Ok(br_bytes) = tokio::fs::read(&br_path).await
-        {
-            return (
-                StatusCode::OK,
-                [
-                    (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
-                    (header::CONTENT_ENCODING, HeaderValue::from_static("br")),
-                    (header::VARY, HeaderValue::from_static("Accept-Encoding")),
-                ],
-                br_bytes,
-            )
-                .into_response();
-        }
-    }
-
-    let Ok(bytes) = tokio::fs::read(&canonical).await else {
-        return (StatusCode::NOT_FOUND, "not found").into_response();
-    };
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, HeaderValue::from_static(content_type))],
-        bytes,
-    )
-        .into_response()
-}
-
-async fn shutdown_signal() {
+pub(crate) async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
     println!("\nzerho dev server stopped.");
 }
@@ -737,9 +601,9 @@ async fn serve_module(
 ) -> Response {
     let clean_specifier = format!("/{}", req_path.trim_start_matches('/'));
 
-    // 1. Check `[server.proxy]` rules first.
+    // 1. Check `[server.proxy]` rules first (supports both HTTP and WebSocket upgrades).
     if let Some(target_base) = find_proxy_target(&state.config.server.proxy, &clean_specifier) {
-        return forward_http_proxy(&target_base, &clean_specifier, request).await;
+        return forward_proxy(&target_base, &clean_specifier, request).await;
     }
 
     // 2. Serve static files from `project.public_dir` if present (e.g. `/logo.svg`, `/favicon.ico`).
@@ -769,6 +633,7 @@ async fn serve_module(
     let query_str = request.uri().query().unwrap_or("");
     let is_raw_import = query_str.split('&').any(|part| part == "raw");
     let is_url_import = query_str.split('&').any(|part| part == "url");
+    let is_inline_import = query_str.split('&').any(|part| part == "inline");
     let is_asset_import = query_str.split('&').any(|part| part == "import");
 
     if is_raw_import {
@@ -784,6 +649,49 @@ async fn serve_module(
     if is_url_import {
         return js_response(
             format!("export default \"{}\";\n", escape_json(&clean_specifier)),
+            "no-cache",
+        );
+    }
+
+    if is_inline_import {
+        if kind == ModuleKind::Css {
+            let Ok(raw_css) = tokio::fs::read_to_string(&canonical).await else {
+                return (StatusCode::NOT_FOUND, "file not found").into_response();
+            };
+            let expanded = expand_dev_css_imports(&state, &canonical, &raw_css);
+            return match state.pipeline.transform(&TransformInput {
+                path: canonical,
+                kind: ModuleKind::Css,
+                source: expanded,
+                framework: state.config.project.framework,
+                is_dev: true,
+                minify_css: false,
+            }) {
+                Ok(out) => js_response(
+                    format!("export default \"{}\";\n", escape_json(&out.code)),
+                    "no-cache",
+                ),
+                Err(err) => js_response(
+                    render_error_overlay_module(&clean_specifier, &err.to_string()),
+                    "no-cache",
+                ),
+            };
+        }
+        let Ok(bytes) = tokio::fs::read(&canonical).await else {
+            return (StatusCode::NOT_FOUND, "file not found").into_response();
+        };
+        let mime = match canonical.extension().and_then(|e| e.to_str()) {
+            Some("svg") => "image/svg+xml",
+            Some("png") => "image/png",
+            Some("jpg" | "jpeg") => "image/jpeg",
+            Some("webp") => "image/webp",
+            Some("woff2") => "font/woff2",
+            Some("wasm") => "application/wasm",
+            _ => "application/octet-stream",
+        };
+        let data_uri = format!("data:{mime};base64,{}", encode_base64(&bytes));
+        return js_response(
+            format!("export default \"{}\";\n", escape_json(&data_uri)),
             "no-cache",
         );
     }
@@ -947,6 +855,7 @@ fn rewrite_dev_script(
             return match target.query {
                 AssetQuery::Raw => Some(format!("{url}?raw")),
                 AssetQuery::Url => Some(format!("{url}?url")),
+                AssetQuery::Inline => Some(format!("{url}?inline")),
                 AssetQuery::None => {
                     if target.kind == ModuleKind::Asset {
                         Some(format!("{url}?import"))
@@ -1048,8 +957,18 @@ fn transform_with_cache(
         minify_css: false,
     })?;
 
+    let mut code = out.code;
+    if kind.is_script()
+        && let Some(map_json) = out.sourcemap
+    {
+        let b64 = encode_base64(map_json.as_bytes());
+        code.push_str("\n//# sourceMappingURL=data:application/json;base64,");
+        code.push_str(&b64);
+        code.push('\n');
+    }
+
     let artifact = CachedArtifact {
-        code: out.code,
+        code,
         imports: out.imports,
         output_hash: out.hash,
     };
@@ -1103,87 +1022,6 @@ fn js_response(code: String, cache_control: &'static str) -> Response {
         code,
     )
         .into_response()
-}
-
-fn find_proxy_target(
-    proxy: &std::collections::BTreeMap<String, String>,
-    req_path: &str,
-) -> Option<String> {
-    proxy
-        .iter()
-        .filter(|(prefix, _)| req_path.starts_with(prefix.as_str()))
-        .max_by_key(|(prefix, _)| prefix.len())
-        .map(|(_, target)| target.clone())
-}
-
-async fn forward_http_proxy(target_base: &str, req_path: &str, request: Request) -> Response {
-    let host_port = target_base
-        .trim_start_matches("http://")
-        .trim_start_matches("https://")
-        .trim_end_matches('/');
-
-    let Ok(mut stream) = TcpStream::connect(host_port).await else {
-        return (
-            StatusCode::BAD_GATEWAY,
-            format!("zerho proxy error: could not connect to `{target_base}`"),
-        )
-            .into_response();
-    };
-
-    let method = request.method().as_str().to_owned();
-    let query = request
-        .uri()
-        .query()
-        .map_or_else(String::new, |q| format!("?{q}"));
-    if req_path.contains('\r')
-        || req_path.contains('\n')
-        || query.contains('\r')
-        || query.contains('\n')
-    {
-        return (StatusCode::BAD_REQUEST, "invalid proxy request URI").into_response();
-    }
-    let raw_req = format!(
-        "{method} {req_path}{query} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n"
-    );
-
-    if stream.write_all(raw_req.as_bytes()).await.is_err() {
-        return (StatusCode::BAD_GATEWAY, "zerho proxy write failed").into_response();
-    }
-
-    let mut raw_resp = Vec::new();
-    if stream.read_to_end(&mut raw_resp).await.is_err() {
-        return (StatusCode::BAD_GATEWAY, "zerho proxy read failed").into_response();
-    }
-
-    let Some(split_pos) = raw_resp.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return (
-            StatusCode::BAD_GATEWAY,
-            "zerho proxy invalid upstream response",
-        )
-            .into_response();
-    };
-
-    let head = String::from_utf8_lossy(&raw_resp[..split_pos]);
-    let status = head
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse::<u16>().ok())
-        .and_then(|code| StatusCode::from_u16(code).ok())
-        .unwrap_or(StatusCode::OK);
-
-    let content_type = head
-        .lines()
-        .find_map(|line| {
-            let (k, v) = line.split_once(':')?;
-            k.eq_ignore_ascii_case("content-type")
-                .then(|| v.trim().to_owned())
-        })
-        .and_then(|v| HeaderValue::from_str(&v).ok())
-        .unwrap_or_else(|| HeaderValue::from_static("application/octet-stream"));
-
-    let body = raw_resp[split_pos + 4..].to_vec();
-    (status, [(header::CONTENT_TYPE, content_type)], body).into_response()
 }
 
 fn inject_hmr_preamble(web_path: &str, code: &str) -> String {
@@ -1266,49 +1104,5 @@ mod tests {
         let refresh = inject_hmr_preamble("/src/App.tsx", "$RefreshReg$(App, \"App\");");
         assert!(refresh.contains("window.$RefreshReg$"));
         assert!(refresh.contains("import.meta.hot.accept()"));
-    }
-
-    #[tokio::test]
-    async fn preview_server_blocks_path_traversal_and_serves_brotli() {
-        let dir = std::env::temp_dir().join("zerho-server-security-br-test");
-        let dist = dir.join("dist");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dist).expect("create dist");
-        std::fs::write(dir.join("secret.txt"), "TOP_SECRET_OUTSIDE_DIST").expect("write secret");
-        std::fs::write(dist.join("app.js"), "console.log('plain');").expect("write app.js");
-        std::fs::write(dist.join("app.js.br"), b"FAKE_BROTLI_BYTES").expect("write app.js.br");
-
-        let dist_canon = dist.canonicalize().expect("canon dist");
-
-        // 1. Path traversal attempt outside dist_root must be rejected (403 Forbidden).
-        let traversal =
-            serve_static_file(&dist_canon, &dist_canon.join("../secret.txt"), false).await;
-        assert_eq!(traversal.status(), StatusCode::FORBIDDEN);
-
-        // 2. Client accepting Brotli receives pre-compressed .br with Content-Encoding: br.
-        let mut br_headers = axum::http::HeaderMap::new();
-        br_headers.insert(
-            header::ACCEPT_ENCODING,
-            HeaderValue::from_static("gzip, deflate, br"),
-        );
-        assert!(accepts_brotli(&br_headers));
-        let br_resp = serve_static_file(&dist_canon, &dist_canon.join("app.js"), true).await;
-        assert_eq!(br_resp.status(), StatusCode::OK);
-        assert_eq!(
-            br_resp
-                .headers()
-                .get(header::CONTENT_ENCODING)
-                .and_then(|v| v.to_str().ok()),
-            Some("br")
-        );
-        assert_eq!(
-            br_resp
-                .headers()
-                .get(header::VARY)
-                .and_then(|v| v.to_str().ok()),
-            Some("Accept-Encoding")
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

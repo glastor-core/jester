@@ -116,3 +116,60 @@ jobs:
           files: |
             wasm-dist/*.wasm
             wasm-dist/*.wasm.sha256
+
+  sync-homebrew-tap:
+    name: Sync glastor-core/homebrew-tap
+    needs: [build-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Update Formula/zerho.rb in homebrew-tap (when HOMEBREW_TAP_TOKEN is configured)
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN not set; skipping automatic homebrew-tap sync."
+            exit 0
+          fi
+          VER="${TAG_NAME#v}"
+          MAC_SHA=$(curl -fsSL "https://github.com/glastor-core/jester/releases/download/${TAG_NAME}/zerho-macos-arm64.tar.gz.sha256" | awk '{print $1}')
+          LIN_SHA=$(curl -fsSL "https://github.com/glastor-core/jester/releases/download/${TAG_NAME}/zerho-linux-x86_64.tar.gz.sha256" | awk '{print $1}')
+          cat > /tmp/zerho.rb <<EOF
+          # Homebrew Formula for glastor-core/homebrew-tap
+          class Zerho < Formula
+            desc "Zero-Node, 100% Safe Rust frontend dev server and production bundler"
+            homepage "https://zerho.xyz"
+            version "${VER}"
+            license any_of: ["MIT", "Apache-2.0"]
+
+            on_macos do
+              if Hardware::CPU.arm?
+                url "https://github.com/glastor-core/jester/releases/download/v#{version}/zerho-macos-arm64.tar.gz"
+                sha256 "${MAC_SHA}"
+              end
+            end
+
+            on_linux do
+              if Hardware::CPU.intel?
+                url "https://github.com/glastor-core/jester/releases/download/v#{version}/zerho-linux-x86_64.tar.gz"
+                sha256 "${LIN_SHA}"
+              end
+            end
+
+            def install
+              bin.install "zerho"
+            end
+
+            test do
+              assert_match "zerho #{version}", shell_output("#{bin}/zerho --version")
+            end
+          end
+          EOF
+          CURRENT_SHA=$(GH_TOKEN="$TAP_TOKEN" gh api repos/glastor-core/homebrew-tap/contents/Formula/zerho.rb --jq '.sha')
+          CONTENT_B64=$(base64 -w 0 /tmp/zerho.rb)
+          GH_TOKEN="$TAP_TOKEN" gh api -X PUT repos/glastor-core/homebrew-tap/contents/Formula/zerho.rb \
+            -f message="chore(zerho): bump formula to ${TAG_NAME}" \
+            -f content="$CONTENT_B64" \
+            -f sha="$CURRENT_SHA"

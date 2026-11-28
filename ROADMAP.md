@@ -1,6 +1,6 @@
 # zerho Roadmap
 
-> **Current verified baseline:** `v1.0.0` — 100% Safe Rust (`unsafe_code = "forbid"`), **63/63 tests passing** (including real-app E2E suite), **100/100 Vektor repo hygiene**, neutral `zerho` vs `Vite` CI benchmarks, 1-line cross-platform installers (`install.sh`, `install.ps1`, Homebrew, Scoop), and public portal on `https://zerho.xyz`.
+> **Current verified baseline:** `v1.1.0+` — 100% Safe Rust (`unsafe_code = "forbid"`), **75+ workspace tests passing** (including real-app E2E suite, WebSocket proxy E2E, and automated Chromium CDP E2E in CI), **100/100 Vektor repo hygiene**, neutral `zerho` vs `Vite` CI benchmarks, 1-line cross-platform installers (`install.sh`, `install.ps1`, Homebrew, Scoop), precompiled official WASM plugins, and public portal on `https://zerho.xyz`.
 
 ---
 
@@ -14,35 +14,39 @@
 
 ---
 
-## `v0.8.0` — Real-World npm Ecosystem & Large App Parity *(Completed)*
+## `v0.8.0` – `v1.0.0` — Real-World npm, WASM Component Model & Public Launch *(Completed)*
 
-- [x] **Deep `node_modules` CJS ↔ ESM Pre-Bundler:** Handle multi-file CommonJS packages (`react-dom/client`, `zustand`, `lucide-react`, `date-fns`) with nested `require()` resolution cached in `redb`.
-- [x] **CSS `@import` & `url(...)` Asset Rewriting:** Resolve `@import "./tokens.css"`, `.woff2` fonts, and CSS background images with `blake3` hashing and automatic SVG/WebP optimization.
-- [x] **Multi-Page Apps (MPA):** Support multiple HTML/script entry points in `zerho.toml` (`[build.entries]`) with automatic shared chunk deduplication.
-- [x] **Vite Auto-Migrator (`zerho migrate`):** Inspect `vite.config.*`, `package.json`, and `tsconfig.json` to generate a ready-to-run `zerho.toml` in seconds.
-
----
-
-## `v0.9.0` — Modern Web Platform & Full WASM Component Model *(Completed)*
-
-- [x] **Web Workers & `.wasm` Imports:** Detect `new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })` and `import init from './mod.wasm'` and emit dedicated hashed chunks automatically.
-- [x] **Full WASM Component Model (`wasmtime` string-passing ABI):** Pass/return strings across `resolve-id`, `load`, and `transform` hooks for `zerho:plugin@0.1.0`, plus a complete Rust → `.wasm` example plugin in `examples/wasm-plugin/`.
-- [x] **SSR Build Target (`zerho build --ssr`):** Emit DOM-free server bundles targeting Edge runtimes (Cloudflare Workers, Deno, Node, Bun).
-- [x] **Live Treemap in `/__inspect`:** Embed the interactive bundle treemap directly inside the dev server `/__inspect` DevTools UI.
+- [x] **Deep `node_modules` CJS ↔ ESM Pre-Bundler** + **CSS `@import` / `url(...)` Rewriting** + **Multi-Page Apps (`[build.entries]`)** + **`zerho migrate`**.
+- [x] **Web Workers & `.wasm` Imports** + **Full WASM Component Model (`zerho:plugin@0.1.0`)** + **SSR Edge Target (`--ssr`)** + **Live Treemap in `/__inspect`**.
+- [x] **Public Neutral CI Benchmarks**, **1-Line Cross-Platform Installers**, **Real-App E2E Suite**, **`zerho cache-server`**, **Official WASM Framework Plugins (`vue-sfc`, `svelte`, `solid`)**, and **Native Zero-Node `zerho test`**.
 
 ---
 
-## `v1.0.0` — Public Launch, Distribution & Neutral Benchmarks *(Completed)*
+## `v1.1.0` — Chromium-Verified React 19 Stack & Vite DX *(Completed)*
 
-- [x] **Public Neutral CI Benchmarks (`.github/workflows/benchmarks.yml`):** Automated `zerho` vs `Vite` comparison (500 & 1,000 modules) on GitHub `ubuntu-latest` runners publishing reproducible JSON snapshots & step summary tables.
-- [x] **1-Line Cross-Platform Installers:** Signed GitHub Releases (`.sha256` + CycloneDX SBOM) for Windows, macOS (ARM64/x64), and Linux + `scripts/install.sh`, `scripts/install.ps1`, Homebrew formula (`packaging/homebrew/zerho.rb`), and Scoop manifest (`packaging/scoop/zerho.json`).
-- [x] **Real-App E2E Suite (`crates/zerho-cli/tests/e2e_real_apps.rs`):** Automated integration tests exercising live `DevServer` and `PreviewServer` over TCP/HTTP/WebSocket against real React 19, Preact, and strict TypeScript apps.
-- [x] **Public Docs & Landing Deploy:** Published `website/` on Cloudflare Pages (`https://zerho.xyz`) with *"Migrate from Vite in 1 command"* and 1-click multi-OS installer tabs.
+- [x] **Chromium-Verified React 19 + `react-dom` + `zustand` + `lucide-react`:** Real headless Chromium CDP verification in CI (`scripts/verify-chromium-e2e.mjs`) for both `zerho dev` and `zerho preview` (0 console errors, live click state transition).
+- [x] **`"sideEffects": false` Barrel Optimizer & Dead CJS Env Pruning:** Cut real React 19 + Zustand + Lucide production bundles from 2,158 → 28 modules (**64.92 KB Brotli**).
+- [x] **`[build].base` & `[build].empty_out_dir`** for subpath/CDN deployments and clean `dist/` builds.
+- [x] **Vite `?raw` & `?url` Import Suffixes** across resolver, dev server, and production bundler.
+- [x] **Upgraded `zerho test`:** Local module `import` resolution, `JsVal::Obj` + deep `toEqual`, and user-defined functions/arrows with lexical closures.
+- [x] **Precompiled Official WASM Plugins** published directly alongside GitHub Releases.
 
 ---
 
-## Post-`v1.0` — Horizon *(Completed)*
+## `v1.2.0` — Full Vite Parity, Live DevTools & Modular Engine *(Completed)*
 
-- [x] **`zerho cache-server`:** Lightweight pure-Rust HTTP/CAS remote team cache daemon (`axum`, Bearer auth, `/health`, `/stats`, `/cache/{key}`) ready for Docker/Kubernetes (`cache.remote_url`).
-- [x] **Official WASM Framework Plugins (`examples/plugins/{vue-sfc,svelte,solid}/`):** Vue SFC, Svelte, and SolidJS compiled transforms via `zerho:plugin@0.1.0` without Node.js.
-- [x] **Integrated Native Test Runner (`zerho test`):** Ultra-fast built-in Zero-Node TS/JS test runner (`oxc` AST evaluator, `describe`/`test`/`it`/`expect`) without Vitest or Node.
+- [x] **CSS Modules (`*.module.css`) Named + Default Exports:** `lightningcss` scoped class maps exported as both `export default` and `export const` across `zerho dev`, Scope Hoisting, and Registry builds.
+- [x] **JSON Named Exports + Tree-Shaking (`import { version } from './package.json'`):** AST-accurate `json_to_esm` powered by `oxc_parser` with dead-key elimination in production builds.
+- [x] **Vite `?inline` Import Suffix:** Inline compiled CSS (`./styles.css?inline`) and base64 data URIs (`./icon.svg?inline`) in both `dev` and `build`.
+- [x] **Inline VLQ Source Maps v3 in `zerho dev`:** Real `oxc_codegen` line/column mappings attached as `//# sourceMappingURL=data:application/json;base64,...` for exact TypeScript/TSX debugging in DevTools.
+- [x] **HTTP Body/Header Forwarding & Native WebSocket Proxy (`[server.proxy]`):** Pure-Rust RFC 6455 bidirectional WebSocket tunneling (`Upgrade: websocket`, `http://` & `ws://` targets) plus full HTTP POST/PUT/PATCH body forwarding.
+- [x] **Modular `zerho-server` (`proxy.rs`, `preview.rs`) & Automated Release Tap Sync:** Extracted proxy and preview servers into focused modules and added automatic `glastor-core/homebrew-tap` formula sync in `.github/workflows/release.yml`.
+- [x] **Expanded Chromium CDP E2E Gate:** Optional live HMR verification (`--hmr-file`) in `scripts/verify-chromium-e2e.mjs` alongside real React 19 + `?raw`/`?url`/`?inline` + CSS Modules + JSON named imports verification.
+
+---
+
+## Future Horizon (`v1.3.0+`)
+
+- [ ] **Local Dev HTTPS (`[server.https]`):** Optional self-signed TLS listener for local `https://localhost` testing.
+- [ ] **`redb v3` Migration & `crates.io` Publication:** Upgrade workspace `redb` to v3 (`ReadableDatabase`) and publish `zerho-cli` to `crates.io`.
+- [ ] **CSS Code-Splitting per Async Route Chunk:** Emit per-chunk CSS files alongside dynamic `import()` chunks for multi-route SPAs.

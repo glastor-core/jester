@@ -174,5 +174,5 @@ jobs:
           ./target/debug/zerho dev --config /tmp/zerho-real-npm-app/zerho.toml --port 5199 &
           DEV_PID=$!
           sleep 2
-          node scripts/verify-chromium-e2e.mjs http://127.0.0.1:5199/
+          node scripts/verify-chromium-e2e.mjs http://127.0.0.1:5199/ --hmr-file /tmp/zerho-real-npm-app/src/styles.css
           kill $DEV_PID || true

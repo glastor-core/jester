@@ -6,7 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use zerho_core::{ModuleKind, ZerhoResult};
 use zerho_transform::{
-    HoistedModuleInput, ImportedSymbols, prune_unused_exports, serialize_css_exports_json,
+    HoistedModuleInput, ImportedSymbols, is_valid_js_export_ident, prune_unused_exports,
+    serialize_css_exports_esm, serialize_css_exports_json,
 };
 
 /// Returns `true` when the nearest ancestor `package.json` declares `"sideEffects": false`
@@ -53,7 +54,9 @@ pub(crate) fn shake_modules(
     let counts = collected
         .par_iter_mut()
         .map(|module| -> ZerhoResult<usize> {
-            if !module.kind.is_script() {
+            if (!module.kind.is_script() && module.kind != ModuleKind::Json)
+                || module.id.contains('?')
+            {
                 return Ok(0);
             }
             // CommonJS-prebundled modules expose all named properties via `export default __zerho_cjs_entry`,
@@ -101,8 +104,8 @@ pub(crate) fn build_hoist_inputs(collected: &[CollectedModule]) -> Vec<HoistedMo
         } else if let Some(exports) = &module.css_exports {
             out.push(HoistedModuleInput {
                 id: module.id.clone(),
-                code: String::new(),
-                synthetic_default_expr: Some(serialize_css_exports_json(exports)),
+                code: serialize_css_exports_esm(exports),
+                synthetic_default_expr: None,
                 resolved_imports: BTreeMap::new(),
             });
         } else if let Some(asset_url) = &module.emitted_asset_url {
@@ -160,7 +163,13 @@ fn push_module_factory(out: &mut String, module: &CollectedModule) {
             "\": function(__zerho_require, __zerho_exports) {\n    __zerho_exports.default = ",
         );
         out.push_str(&json);
-        out.push_str(";\n  },\n");
+        out.push_str(";\n");
+        for (k, v) in exports {
+            if is_valid_js_export_ident(k) {
+                let _ = writeln!(out, "    __zerho_exports.{k} = \"{v}\";");
+            }
+        }
+        out.push_str("  },\n");
     } else if let Some(asset_url) = &module.emitted_asset_url {
         out.push_str("  \"");
         out.push_str(&module.id);

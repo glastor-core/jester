@@ -5,7 +5,7 @@
  * with 0 uncaught JS exceptions, renders the expected SVG + button, and updates state on click.
  *
  * Usage:
- *   node scripts/verify-chromium-e2e.mjs <url>
+ *   node scripts/verify-chromium-e2e.mjs <url> [--hmr-file <path>]
  * Optional env:
  *   CHROME_BIN=/usr/bin/google-chrome
  */
@@ -15,8 +15,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 const targetUrl = process.argv[2];
+const hmrFlagIdx = process.argv.indexOf('--hmr-file');
+const hmrFile = hmrFlagIdx !== -1 ? process.argv[hmrFlagIdx + 1] : null;
 if (!targetUrl) {
-  console.error('Usage: node scripts/verify-chromium-e2e.mjs <url>');
+  console.error('Usage: node scripts/verify-chromium-e2e.mjs <url> [--hmr-file <path>]');
   process.exit(2);
 }
 
@@ -145,6 +147,29 @@ try {
   });
   const after = afterRes.result?.value ?? '';
 
+  let hmrVerified = null;
+  if (hmrFile && fs.existsSync(hmrFile)) {
+    const origContent = fs.readFileSync(hmrFile, 'utf8');
+    const marker = '/* zerho-hmr-probe */';
+    try {
+      fs.writeFileSync(hmrFile, `${origContent}\n${marker}\n`, 'utf8');
+      hmrVerified = false;
+      for (let i = 0; i < 25; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        const styleRes = await send('Runtime.evaluate', {
+          expression: `Array.from(document.querySelectorAll('style[data-zerho-id]')).map(s => s.textContent || '').join('\\n')`,
+          returnByValue: true,
+        });
+        if ((styleRes.result?.value ?? '').includes('zerho-hmr-probe')) {
+          hmrVerified = true;
+          break;
+        }
+      }
+    } finally {
+      fs.writeFileSync(hmrFile, origContent, 'utf8');
+    }
+  }
+
   ws.close();
 
   const ok =
@@ -153,7 +178,8 @@ try {
     before.includes('<svg') &&
     before.includes('Count: 1') &&
     clickRes.result?.value === 'clicked' &&
-    after.includes('Count: 2');
+    after.includes('Count: 2') &&
+    (hmrVerified === null || hmrVerified === true);
 
   console.log(
     JSON.stringify(
@@ -163,6 +189,7 @@ try {
         beforeLen: before.length,
         clicked: clickRes.result?.value,
         hasCount2: after.includes('Count: 2'),
+        hmrVerified,
         exceptions,
         failedAssets,
       },

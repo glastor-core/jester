@@ -544,3 +544,102 @@ async fn e2e_real_npm_react_zustand_lucide() {
         "PreviewServer GET / failed: {prev_html}"
     );
 }
+
+#[tokio::test]
+async fn e2e_vite_parity_css_modules_json_named_inline_and_dev_sourcemap() {
+    let root = make_temp_app("vite-parity-v12");
+    write_file(
+        &root.join("index.html"),
+        "<!doctype html><html><head></head><body><div id=\"app\"></div><script type=\"module\" src=\"/src/main.ts\"></script></body></html>",
+    );
+    write_file(
+        &root.join("src/card.module.css"),
+        ".card { padding: 12px; } .title { font-weight: 700; }\n",
+    );
+    write_file(
+        &root.join("src/snippet.css"),
+        ".inline-only { color: #ff00aa; }\n",
+    );
+    write_file(
+        &root.join("src/meta.json"),
+        "{\"version\":\"1.2.0\",\"unusedKey\":\"DEAD_JSON_MARKER\"}\n",
+    );
+    write_file(&root.join("src/note.md"), "# Raw note content\n");
+    write_file(
+        &root.join("src/icon.svg"),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"></svg>",
+    );
+    write_file(
+        &root.join("src/main.ts"),
+        "import styles, { card } from './card.module.css';\n\
+         import inlineCss from './snippet.css?inline';\n\
+         import inlineIcon from './icon.svg?inline';\n\
+         import rawNote from './note.md?raw';\n\
+         import iconUrl from './icon.svg?url';\n\
+         import { version } from './meta.json';\n\
+         console.log(styles.title, card, inlineCss, inlineIcon, rawNote, iconUrl, version);\n",
+    );
+
+    let mut cfg = ZerhoConfig::default();
+    cfg.project.root.clone_from(&root);
+    cfg.project.entry = PathBuf::from("src/main.ts");
+    cfg.project.framework = Framework::Vanilla;
+
+    // 1. Live DevServer checks
+    let dev = DevServer::new(cfg.clone());
+    let dev_addr = spawn_router(dev.router()).await;
+
+    let main_js = http_get(dev_addr, "/src/main.ts", "").await;
+    assert!(main_js.starts_with("HTTP/1.1 200"));
+    assert!(
+        main_js.contains("//# sourceMappingURL=data:application/json;base64,"),
+        "dev TS module should include inline VLQ sourcemap: {main_js}"
+    );
+    assert!(main_js.contains("/src/snippet.css?inline"));
+    assert!(main_js.contains("/src/icon.svg?inline"));
+
+    let css_mod = http_get(dev_addr, "/src/card.module.css", "").await;
+    assert!(css_mod.starts_with("HTTP/1.1 200"));
+    assert!(css_mod.contains("export const card ="));
+    assert!(css_mod.contains("export default {"));
+
+    let inline_css_resp = http_get(dev_addr, "/src/snippet.css?inline", "").await;
+    assert!(inline_css_resp.starts_with("HTTP/1.1 200"));
+    assert!(inline_css_resp.contains("export default "));
+    assert!(inline_css_resp.contains(".inline-only"));
+    assert!(!inline_css_resp.contains("document.createElement(\"style\")"));
+
+    let inline_svg_resp = http_get(dev_addr, "/src/icon.svg?inline", "").await;
+    assert!(inline_svg_resp.starts_with("HTTP/1.1 200"));
+    assert!(inline_svg_resp.contains("data:image/svg+xml;base64,"));
+
+    let json_resp = http_get(dev_addr, "/src/meta.json", "").await;
+    assert!(json_resp.starts_with("HTTP/1.1 200"));
+    assert!(json_resp.contains("export const version = \"1.2.0\";"));
+
+    // 2. Production Bundler checks
+    let mut bundler = Bundler::new(cfg);
+    let out = bundler
+        .build()
+        .expect("Vite parity production build should succeed");
+    let js_chunk = out
+        .chunks
+        .iter()
+        .find(|c| {
+            Path::new(&c.file_name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("js"))
+        })
+        .expect("entry js chunk");
+    let js_code = fs::read_to_string(out.out_dir.join(&js_chunk.file_name)).expect("read js");
+    assert!(js_code.contains("1.2.0"));
+    assert!(
+        !js_code.contains("DEAD_JSON_MARKER"),
+        "unused JSON key should be tree-shaken in production bundle: {js_code}"
+    );
+    assert!(js_code.contains(".inline-only"));
+    assert!(js_code.contains("data:image/svg+xml;base64,"));
+    assert!(js_code.contains("Raw note content"));
+
+    let _ = fs::remove_dir_all(&root);
+}

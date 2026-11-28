@@ -6,7 +6,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use zerho_core::{ModuleKind, ZerhoError, ZerhoResult};
 
-/// Optional Vite-compatible import query suffix (`?raw`, `?url`).
+/// Optional Vite-compatible import query suffix (`?raw`, `?url`, `?inline`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AssetQuery {
     #[default]
@@ -15,9 +15,11 @@ pub enum AssetQuery {
     Raw,
     /// Emit file as a hashed static asset and export its public URL (`import u from './logo.svg?url'`).
     Url,
+    /// Inline compiled CSS as a string (`import css from './a.css?inline'`) or binary asset as data URI.
+    Inline,
 }
 
-/// Splits a specifier into `(clean_path, AssetQuery)` for Vite-style `?raw` and `?url` imports.
+/// Splits a specifier into `(clean_path, AssetQuery)` for Vite-style `?raw`, `?url`, and `?inline` imports.
 pub fn split_specifier_query(specifier: &str) -> (&str, AssetQuery) {
     let Some((base, qs)) = specifier.split_once('?') else {
         return (specifier, AssetQuery::None);
@@ -27,6 +29,7 @@ pub fn split_specifier_query(specifier: &str) -> (&str, AssetQuery) {
         match part {
             "raw" => query = AssetQuery::Raw,
             "url" => query = AssetQuery::Url,
+            "inline" => query = AssetQuery::Inline,
             _ => {}
         }
     }
@@ -157,7 +160,7 @@ impl Resolver for OxcResolver {
         let path = resolution.full_path();
         let kind = match asset_query {
             AssetQuery::Url => ModuleKind::Asset,
-            AssetQuery::Raw | AssetQuery::None => ModuleKind::from_path(&path),
+            AssetQuery::Raw | AssetQuery::Inline | AssetQuery::None => ModuleKind::from_path(&path),
         };
         let canonical = path.to_string_lossy().into_owned();
 
@@ -255,6 +258,11 @@ mod tests {
             .expect("?url should resolve");
         assert_eq!(url_mod.query, AssetQuery::Url);
         assert_eq!(url_mod.kind, ModuleKind::Asset);
+
+        let inline_mod = resolver
+            .resolve("./note.md?inline", Some(&dir.join("src/main.ts")))
+            .expect("?inline should resolve");
+        assert_eq!(inline_mod.query, AssetQuery::Inline);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
