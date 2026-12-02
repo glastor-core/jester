@@ -1,18 +1,21 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: "/"
+    directory: /
     schedule:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: redb
+        update-types: [version-update:semver-major]
     groups:
       rust-dependencies:
         patterns:
-          - "*"
+          - '*'
 
   - package-ecosystem: npm
-    directory: "/website"
+    directory: /website
     schedule:
       interval: weekly
       day: monday
@@ -20,10 +23,10 @@ updates:
     groups:
       astro-website:
         patterns:
-          - "*"
+          - '*'
 
   - package-ecosystem: github-actions
-    directory: "/"
+    directory: /
     schedule:
       interval: weekly
       day: monday
@@ -31,4 +34,4 @@ updates:
     groups:
       github-actions:
         patterns:
-          - "*"
+          - '*'
