@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: Run GLASTOR Specter AST Contract Audit
-        uses: glastor-core/specter@cde72f9bb2d7a31db0851fabda8babd5e0e17f4a # v1
+        uses: glastor-core/specter@12d543e357492dcac74496c74d74964b29ac9c8f # v1
         timeout-minutes: 5
         with:
           head-dir: "crates"
@@ -112,7 +112,7 @@ jobs:
           persist-credentials: false
 
       - name: Run GLASTOR pii-veil DLP Scan
-        uses: glastor-core/pii-veil@c184c1eac08fc57ec4e48dad8606f22ed10546cb # v0.1.4
+        uses: glastor-core/pii-veil@ca7dc08ab93d2acff84830cc1c6330f5decdc3de # v0.1.4
         with:
           path: "crates"
           exclude: "security.rs,e2e_real_apps.rs"
