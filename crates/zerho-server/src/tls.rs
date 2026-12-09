@@ -60,6 +60,8 @@ impl TlsListener {
                 ))
             })?;
 
+        // Keep `ring` for portable zero-CMake cross-platform dev TLS (rustls 0.23.48 deprecated it in favor of aws-lc-rs).
+        #[allow(deprecated)]
         let provider = Arc::new(ring::default_provider());
         let mut tls_cfg = RustlsServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
