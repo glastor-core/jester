@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: Run GLASTOR Specter AST Contract Audit
-        uses: glastor-core/specter@cde72f9bb2d7a31db0851fabda8babd5e0e17f4a # v1
+        uses: glastor-core/specter@f260c1942665373992d7527bc5b307556fd59376 # v1
         timeout-minutes: 5
         with:
           head-dir: "crates"
@@ -49,7 +49,7 @@ jobs:
 
       - name: Upload Specter SARIF
         if: always() && hashFiles('specter-report.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v3
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v3
         with:
           sarif_file: specter-report.sarif
           category: specter-api-contract
@@ -81,7 +81,7 @@ jobs:
         run: cargo build --release -p zerho-cli
 
       - name: Run GLASTOR Byte-Gauge Binary Audit
-        uses: glastor-core/byte-gauge@2a6fca514168a8e825925d94ad19ab6e4725e336 # v1
+        uses: glastor-core/byte-gauge@4844d996482fea403e2588a27f890b08134cb96a # v1
         with:
           file-path: "target/release/zerho"
           max-size-mb: "25"
@@ -93,7 +93,7 @@ jobs:
 
       - name: Upload Byte-Gauge SARIF
         if: always() && hashFiles('byte-gauge-report.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v3
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v3
         with:
           sarif_file: byte-gauge-report.sarif
           category: byte-gauge-binary-audit
@@ -112,7 +112,7 @@ jobs:
           persist-credentials: false
 
       - name: Run GLASTOR pii-veil DLP Scan
-        uses: glastor-core/pii-veil@c184c1eac08fc57ec4e48dad8606f22ed10546cb # v0.1.4
+        uses: glastor-core/pii-veil@5cfe95cbd273e3851c9485049472568fd37d4b88 # v0.1.4
         with:
           path: "crates"
           exclude: "security.rs,e2e_real_apps.rs"
