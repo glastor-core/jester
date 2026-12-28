@@ -56,7 +56,7 @@ jobs:
 
       - name: Audit release binary with GLASTOR Byte-Gauge (Linux)
         if: runner.os == 'Linux'
-        uses: glastor-core/byte-gauge@2a6fca514168a8e825925d94ad19ab6e4725e336 # v1
+        uses: glastor-core/byte-gauge@4844d996482fea403e2588a27f890b08134cb96a # v1
         with:
           file-path: "target/${{ matrix.target }}/release/${{ matrix.bin }}"
           max-size-mb: "25"
@@ -83,7 +83,7 @@ jobs:
           subject-path: ${{ matrix.archive }}
 
       - name: Upload release assets
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: |
             ${{ matrix.archive }}
@@ -123,7 +123,7 @@ jobs:
           subject-path: wasm-dist/*.wasm
 
       - name: Upload precompiled WASM plugins to Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: |
             wasm-dist/*.wasm
